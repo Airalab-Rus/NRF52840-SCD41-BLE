@@ -13,8 +13,8 @@ android {
         /* 33: библиотека DFU 2.6.0 стартует foreground-сервис без типа,
            на targetSdk 34 Android 14 роняет процесс (MissingForegroundServiceTypeException). */
         targetSdk = 33
-        versionCode = 8
-        versionName = "1.8"
+        versionCode = 9
+        versionName = "1.9"
     }
 
     buildTypes {

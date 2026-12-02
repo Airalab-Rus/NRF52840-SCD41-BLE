@@ -210,6 +210,31 @@ class BirdyBle(private val ctx: Context) {
         infoChr = null
     }
 
+    /** Найти устройство по имени (для DFU: бутлоадер рекламируется как DfuTarg). */
+    @SuppressLint("MissingPermission")
+    fun findDevice(name: String, timeoutMs: Long, onResult: (String?) -> Unit) {
+        val a = adapter ?: run { onResult(null); return }
+        val scanner = a.bluetoothLeScanner ?: run { onResult(null); return }
+        val holder = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val n = result.scanRecord?.deviceName ?: ""
+                if (n.contains(name, ignoreCase = true) && holder.get() == null) {
+                    holder.set(result.device.address)
+                }
+            }
+        }
+        scanner.startScan(
+            null,
+            ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
+            cb
+        )
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            try { scanner.stopScan(cb) } catch (_: Exception) {}
+            onResult(holder.get())
+        }, timeoutMs)
+    }
+
     fun close() {
         stopScan()
         disconnect()

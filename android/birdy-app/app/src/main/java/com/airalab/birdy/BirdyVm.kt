@@ -295,49 +295,65 @@ class BirdyVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Запуск OTA: отключаем GATT и отдаём адрес библиотеке DFU. */
+    /**
+     * Надёжный запуск OTA:
+     *  1) командой `dfu` переводим плату в бутлоадер сами,
+     *  2) ждём ~4 с,
+     *  3) ищем в эфире `DfuTarg` (у бутлоадера другой MAC) и льём образ уже туда.
+     * Так библиотека DFU не пытается сама переключать устройство (это и ломалось).
+     */
     fun startDfu() {
-        val s = _ui.value
-        val uriStr = s.dfuUri
-        val addr = lastAddress
+        val s0 = _ui.value
+        val uriStr = s0.dfuUri
         if (uriStr == null) {
             _ui.update { it.copy(dfuError = "Сначала выберите .zip с прошивкой") }
             return
         }
-        if (addr == null) {
-            _ui.update { it.copy(dfuError = "Сначала подключитесь к плате") }
-            return
+        _ui.update {
+            it.copy(dfuActive = true, dfuProgress = 0, dfuError = null, dfuStatus = "Перевожу плату в бутлоадер…")
         }
 
-        ble.close() /* освобождаем GATT для DFU */
-        _ui.update {
-            it.copy(
-                connected = false, dfuActive = true, dfuProgress = 0,
-                dfuStatus = "Подготовка…", dfuError = null
-            )
+        if (s0.connected) {
+            ble.send("dfu")
         }
-        try {
-            /* канал уведомлений создаём заранее: без него startForeground в сервисе падает */
-            try {
-                DfuServiceInitiator.createDfuNotificationChannel(getApplication())
-            } catch (_: Exception) {
+        viewModelScope.launch {
+            delay(600)
+            ble.close()
+            _ui.update { it.copy(connected = false) }
+            delay(3500)
+            _ui.update { it.copy(dfuStatus = "Ищу DfuTarg…") }
+            var addr: String? = null
+            val latch = kotlinx.coroutines.CompletableDeferred<String?>()
+            ble.findDevice("DfuTarg", 25000) { found -> latch.complete(found) }
+            addr = latch.await()
+            if (addr == null) {
+                _ui.update {
+                    it.copy(
+                        dfuActive = false,
+                        dfuStatus = "",
+                        dfuError = "DfuTarg не найден. Плата в бутлоадере? Проверь питание и попробуй ещё раз."
+                    )
+                }
+                return@launch
             }
-            DfuServiceInitiator(addr)
-                .setDeviceName("DfuTarg")
-                .setKeepBond(false)
-                .setForeground(true)
-                .setPacketsReceiptNotificationsEnabled(true)
-                .setPacketsReceiptNotificationsValue(12)
-                .setForceScanningForNewAddressInLegacyDfu(true)
-                .setScanTimeout(30000)
-                .setZip(Uri.parse(uriStr))
-                .start(getApplication(), DfuService::class.java)
-        } catch (e: Throwable) {
-            _ui.update {
-                it.copy(
-                    dfuActive = false, dfuStatus = "",
-                    dfuError = "Не удалось запустить DFU: ${e.javaClass.simpleName}: ${e.message}"
-                )
+            _ui.update { it.copy(dfuStatus = "Заливаю образ…") }
+            try {
+                DfuServiceInitiator(addr)
+                    .setDeviceName("DfuTarg")
+                    .setKeepBond(false)
+                    .setForeground(true)
+                    .setPacketsReceiptNotificationsEnabled(true)
+                    .setPacketsReceiptNotificationsValue(12)
+                    .setScanTimeout(30000)
+                    .setZip(Uri.parse(uriStr))
+                    .start(getApplication(), DfuService::class.java)
+            } catch (e: Throwable) {
+                _ui.update {
+                    it.copy(
+                        dfuActive = false, dfuStatus = "",
+                        dfuError = "Не удалось запустить DFU: ${e.javaClass.simpleName}: ${e.message}"
+                    )
+                }
             }
         }
     }
