@@ -221,6 +221,40 @@ class BirdyVm(app: Application) : AndroidViewModel(app) {
         ble.onText = { t -> parseText(t) }
         ble.onRssi = { r -> _ui.update { it.copy(rssi = r) } }
         ble.onLog = { v -> handleLog(v) }
+        ble.onDfuTarget = { addr ->
+            /* подключились к бутлоадеру: если выбран .zip — сразу заливаем */
+            val uri = _ui.value.dfuUri
+            dfuNote("бутлоадер по адресу $addr")
+            if (uri != null) {
+                dfuNote("заливка в бутлоадер")
+                _ui.update {
+                    it.copy(
+                        connected = false, dfuActive = true, dfuProgress = 0,
+                        dfuStatus = "Заливаю образ…", dfuError = null
+                    )
+                }
+                try {
+                    DfuServiceInitiator(addr)
+                        .setDeviceName("DfuTarg")
+                        .setKeepBond(false)
+                        .setForeground(true)
+                        .setPacketsReceiptNotificationsEnabled(true)
+                        .setPacketsReceiptNotificationsValue(12)
+                        .setZip(Uri.parse(uri))
+                        .start(getApplication(), DfuService::class.java)
+                } catch (e: Throwable) {
+                    dfuNote("FAIL start: ${e.message}")
+                    _ui.update { it.copy(dfuActive = false, dfuError = "DFU: ${e.message}") }
+                }
+            } else {
+                _ui.update {
+                    it.copy(
+                        connected = false,
+                        dfuError = "Плата в режиме обновления. Выберите .zip и нажмите «Обновить по воздуху»."
+                    )
+                }
+            }
+        }
         ble.onError = { e -> _ui.update { it.copy(error = e, connecting = false) } }
 
         DfuServiceListenerHelper.registerProgressListener(app, dfuListener)

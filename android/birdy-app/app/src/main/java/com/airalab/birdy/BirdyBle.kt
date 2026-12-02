@@ -55,6 +55,7 @@ class BirdyBle(private val ctx: Context) {
     var onInfo: ((ByteArray) -> Unit)? = null
     var onText: ((String) -> Unit)? = null
     var onLog: ((ByteArray) -> Unit)? = null
+    var onDfuTarget: ((String) -> Unit)? = null  /* подключились к бутлоадеру (нет FFF0) */
     var onRssi: ((Int) -> Unit)? = null
     var onError: ((String) -> Unit)? = null
 
@@ -123,9 +124,14 @@ class BirdyBle(private val ctx: Context) {
     private val scanCallback = object : ScanCallback() {
         @SuppressLint("MissingPermission")
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val name = result.scanRecord?.deviceName ?: ""
-            if (name.isBlank()) return
-            found[result.device.address] = Found(result.device.address, name, result.rssi)
+            val rec = result.scanRecord
+            val name = rec?.deviceName ?: ""
+            /* бутлоадер может не иметь имени — показываем его по сервису DFU */
+            val dfuSvc = UUID.fromString("00001530-1212-efde-1523-785feabcd123")
+            val isDfu = rec?.serviceUuids?.any { it.uuid == dfuSvc } == true
+            if (name.isBlank() && !isDfu) return
+            val label = if (name.isBlank()) "DFU (режим прошивки)" else name
+            found[result.device.address] = Found(result.device.address, label, result.rssi)
             publish()
         }
 
@@ -296,7 +302,13 @@ class BirdyBle(private val ctx: Context) {
             }
             val svc = g.getService(SVC)
             if (svc == null) {
-                onError?.invoke("Это не Birdy: сервис FFF0 не найден")
+                /* Не наше приложение — возможно это бутлоадер (DFU): отдаём адрес наверх */
+                val isDfu = g.getService(UUID.fromString("00001530-1212-efde-1523-785feabcd123")) != null
+                if (isDfu) {
+                    onDfuTarget?.invoke(g.device.address)
+                } else {
+                    onError?.invoke("Это не Birdy: сервис FFF0 не найден")
+                }
                 g.disconnect()
                 return
             }
