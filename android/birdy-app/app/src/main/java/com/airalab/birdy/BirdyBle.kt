@@ -11,7 +11,9 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanSettings
+import android.os.ParcelUuid
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -232,6 +234,38 @@ class BirdyBle(private val ctx: Context) {
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             try { scanner.stopScan(cb) } catch (_: Exception) {}
             onResult(holder.get())
+        }, timeoutMs)
+    }
+
+    /**
+     * Поиск DFU-таргета по UUID сервиса 0x1530 (не зависит от имени:
+     * у nice!nano бутлоадер может называться иначе, чем DfuTarg).
+     */
+    @SuppressLint("MissingPermission")
+    fun findDfuTarget(timeoutMs: Long, onResult: (address: String?, names: String) -> Unit) {
+        val a = adapter ?: run { onResult(null, ""); return }
+        val scanner = a.bluetoothLeScanner ?: run { onResult(null, ""); return }
+        val holder = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val seen = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+        val dfuUuid = ParcelUuid(UUID.fromString("00001530-1212-EFDE-1523-785FEABCD123"))
+        val filter = ScanFilter.Builder().setServiceUuid(dfuUuid).build()
+
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val n = result.scanRecord?.deviceName ?: "?"
+                seen.add("$n/${result.device.address}")
+                if (holder.get() == null) holder.set(result.device.address)
+            }
+        }
+        try {
+            scanner.startScan(listOf(filter), ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb)
+        } catch (e: SecurityException) {
+            onResult(null, "нет прав"); return
+        }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            try { scanner.stopScan(cb) } catch (_: Exception) {}
+            onResult(holder.get(), seen.joinToString("; "))
         }, timeoutMs)
     }
 

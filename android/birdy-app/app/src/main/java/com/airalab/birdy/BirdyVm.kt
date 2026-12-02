@@ -341,10 +341,11 @@ class BirdyVm(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(connected = false) }
             delay(3500)
             _ui.update { it.copy(dfuStatus = "Ищу DfuTarg…") }
-            var addr: String? = null
-            val latch = kotlinx.coroutines.CompletableDeferred<String?>()
-            ble.findDevice("DfuTarg", 25000) { found -> latch.complete(found) }
-            addr = latch.await()
+            val latch = kotlinx.coroutines.CompletableDeferred<Pair<String?, String>>()
+            ble.findDfuTarget(20000) { a2, names -> latch.complete(a2 to names) }
+            val (found, names) = latch.await()
+            dfuNote("найдено: " + (names.ifBlank { "пусто" }))
+            val addr: String? = found
             if (addr == null) {
                 _ui.update {
                     it.copy(
