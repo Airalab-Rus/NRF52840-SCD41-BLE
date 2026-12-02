@@ -30,6 +30,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -93,7 +97,12 @@ class MainActivity : ComponentActivity() {
             ) {
                 Surface(Modifier.fillMaxSize(), color = Bg) {
                     if (ui.connected) {
-                        ControlScreen(ui, vm)
+                        var showSettings by remember { mutableStateOf(false) }
+                        if (showSettings) {
+                            SettingsScreen(ui, vm) { showSettings = false }
+                        } else {
+                            MainScreen(ui, vm) { showSettings = true }
+                        }
                     } else {
                         ScanScreen(ui, vm, onGrant = { permLauncher.launch(vm.permissions()) })
                     }
@@ -230,7 +239,7 @@ fun ScanScreen(ui: Ui, vm: BirdyVm, onGrant: () -> Unit) {
 /* ================================ Экран настроек ================================ */
 
 @Composable
-fun ControlScreen(ui: Ui, vm: BirdyVm) {
+fun SettingsScreen(ui: Ui, vm: BirdyVm, onBack: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var crash by remember { mutableStateOf(CrashLog.read(ctx)) }
     Column(
@@ -244,71 +253,11 @@ fun ControlScreen(ui: Ui, vm: BirdyVm) {
                     color = Color(0xFF98A2B3), fontSize = 12.sp
                 )
             }
+            TextButton(onClick = onBack) { Text("← Назад", color = Blue) }
             TextButton(onClick = { vm.disconnect() }) { Text("Выйти", color = Red) }
         }
 
         Spacer(Modifier.height(8.dp))
-
-        Card(
-            colors = CardDefaults.cardColors(containerColor = CardBg),
-            shape = RoundedCornerShape(22.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                BirdyGauge(
-                    pos = ui.servo,
-                    alive = ui.alive,
-                    dead = ui.deadAngle,
-                    isDead = ui.dead
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    if (ui.dead) "ТРЕВОГА" else "НОРМА",
-                    color = if (ui.dead) Red else Green,
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("${ui.co2}", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.width(6.dp))
-                    Text("ppm", color = Color(0xFF98A2B3), fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        if (ui.tempC != 0f) "%.1f °C".format(ui.tempC) else "— °C",
-                        color = Color(0xFFB8C2D0), fontSize = 15.sp, fontWeight = FontWeight.Medium
-                    )
-                    Text("·", color = Color(0xFF3A4250), fontSize = 15.sp)
-                    Text(
-                        if (ui.humPct != 0f) "%.0f %%".format(ui.humPct) else "— %",
-                        color = Color(0xFFB8C2D0), fontSize = 15.sp, fontWeight = FontWeight.Medium
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Co2Bar(co2 = ui.co2, thr = ui.thr, color = Color(ui.co2Color))
-                Spacer(Modifier.height(6.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("400", color = Color(0xFF6B7280), fontSize = 11.sp)
-                    Text("порог ${ui.thr} ppm", color = Color(0xFF98A2B3), fontSize = 11.sp)
-                    Text("2000", color = Color(0xFF6B7280), fontSize = 11.sp)
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("АКБ  ", color = Color(0xFF98A2B3), fontSize = 13.sp)
-                    Text(
-                        if (ui.batMv > 0) "%.2f В · %d %%".format(ui.batMv / 1000f, ui.batPct) else "—",
-                        color = when {
-                            ui.batMv in 1..3300 -> Red
-                            ui.batMv in 3301..3500 -> Amber
-                            ui.batMv > 0 -> Green
-                            else -> Color(0xFF98A2B3)
-                        },
-                        fontSize = 13.sp, fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
 
         Spacer(Modifier.height(14.dp))
         SectionCard("Пороги") {
@@ -317,7 +266,7 @@ fun ControlScreen(ui: Ui, vm: BirdyVm) {
                 value = ui.thr, unit = "ppm", range = 300..3000, step = 50
             ) { v -> vm.setThr(v) }
             ParamRow(
-                title = "Гистерезис (оживает ниже)",
+                title = "Запаздывание (оживает ниже)",
                 value = ui.hyst, unit = "ppm", range = 0..500, step = 10
             ) { v -> vm.setHyst(v) }
         }
@@ -511,73 +460,6 @@ fun ControlScreen(ui: Ui, vm: BirdyVm) {
                 "Нужен .zip из adafruit-nrfutil. Плата перезагрузится; телефон держи рядом ~1–2 мин.",
                 color = Color(0xFF6B7280), fontSize = 11.sp
             )
-        }
-
-        Spacer(Modifier.height(14.dp))
-        SectionCard("История (в памяти платы)") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TierChip("3 часа", ui.logTier == 0, Modifier.weight(1f)) { vm.loadLog(0) }
-                TierChip("30 дней", ui.logTier == 1, Modifier.weight(1f)) { vm.loadLog(1) }
-                TierChip("год", ui.logTier == 2, Modifier.weight(1f)) { vm.loadLog(2) }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallButton(if (ui.logLoading) "Загружаю…" else "Загрузить", Modifier.weight(1f)) {
-                    if (!ui.logLoading) vm.loadLog(ui.logTier)
-                }
-                SmallButton("Очистить", Modifier.weight(1f)) { vm.clearLog() }
-            }
-            if (ui.logLoading) {
-                Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = (ui.logProgress.coerceIn(0, 100)) / 100f,
-                    modifier = Modifier.fillMaxWidth().height(8.dp)
-                )
-            }
-            if (ui.logError != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(ui.logError, color = Red, fontSize = 11.sp)
-            }
-            if (ui.history.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "В телефоне: ${ui.history.size} записей, с ${fmtTs(ui.history.first().ts, 2)}",
-                    color = Color(0xFF98A2B3), fontSize = 11.sp
-                )
-                LogChart(ui.history, ui.thr)
-            }
-            if (ui.logRecs.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                LogChart(ui.logRecs, ui.thr)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(fmtTs(ui.logRecs.first().ts, ui.logTier), color = Color(0xFF6B7280), fontSize = 9.sp)
-                    Text(fmtTs(ui.logRecs.last().ts, ui.logTier), color = Color(0xFF6B7280), fontSize = 9.sp)
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "${ui.logRecs.size} записей, последние:",
-                    color = Color(0xFF6B7280), fontSize = 11.sp
-                )
-                ui.logRecs.takeLast(6).asReversed().forEach { r ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                        Text(fmtTs(r.ts, ui.logTier), color = Color(0xFF98A2B3), fontSize = 10.sp,
-                            modifier = Modifier.width(84.dp))
-                        Text("${r.co2}", color = Color.White, fontSize = 11.sp,
-                            modifier = Modifier.width(52.dp))
-                        Text("%.1f°C".format(r.temp), color = Color(0xFF98A2B3), fontSize = 10.sp,
-                            modifier = Modifier.width(50.dp))
-                        Text("%.0f%%".format(r.hum), color = Color(0xFF98A2B3), fontSize = 10.sp,
-                            modifier = Modifier.width(40.dp))
-                        Text("%.2fВ".format(r.mv / 1000f), color = Color(0xFF98A2B3), fontSize = 10.sp)
-                    }
-                }
-            } else if (!ui.logLoading) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Плата хранит: 3 часа по минутам, 30 суток по часам, год по суткам.",
-                    color = Color(0xFF6B7280), fontSize = 11.sp
-                )
-            }
         }
 
         Spacer(Modifier.height(14.dp))
@@ -851,4 +733,167 @@ fun fmtTsShort(ts: Long, first: Long, last: Long): String {
     val f = java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault())
     f.timeZone = java.util.TimeZone.getTimeZone("UTC")
     return f.format(java.util.Date(ts * 1000L))
+}
+
+/** Верхний виджет — всегда виден на главном экране. */
+@Composable
+fun TopWidget(ui: Ui) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = CardBg),
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                BirdyGauge(
+                    pos = ui.servo,
+                    alive = ui.alive,
+                    dead = ui.deadAngle,
+                    isDead = ui.dead
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (ui.dead) "ТРЕВОГА" else "НОРМА",
+                    color = if (ui.dead) Red else Green,
+                    fontSize = 18.sp, fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("${ui.co2}", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(6.dp))
+                    Text("ppm", color = Color(0xFF98A2B3), fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        if (ui.tempC != 0f) "%.1f °C".format(ui.tempC) else "— °C",
+                        color = Color(0xFFB8C2D0), fontSize = 15.sp, fontWeight = FontWeight.Medium
+                    )
+                    Text("·", color = Color(0xFF3A4250), fontSize = 15.sp)
+                    Text(
+                        if (ui.humPct != 0f) "%.0f %%".format(ui.humPct) else "— %",
+                        color = Color(0xFFB8C2D0), fontSize = 15.sp, fontWeight = FontWeight.Medium
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Co2Bar(co2 = ui.co2, thr = ui.thr, color = Color(ui.co2Color))
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("400", color = Color(0xFF6B7280), fontSize = 11.sp)
+                    Text("порог ${ui.thr} ppm", color = Color(0xFF98A2B3), fontSize = 11.sp)
+                    Text("2000", color = Color(0xFF6B7280), fontSize = 11.sp)
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("АКБ  ", color = Color(0xFF98A2B3), fontSize = 13.sp)
+                    Text(
+                        if (ui.batMv > 0) "%.2f В · %d %%".format(ui.batMv / 1000f, ui.batPct) else "—",
+                        color = when {
+                            ui.batMv in 1..3300 -> Red
+                            ui.batMv in 3301..3500 -> Amber
+                            ui.batMv > 0 -> Green
+                            else -> Color(0xFF98A2B3)
+                        },
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+}
+
+/** Главный экран: виджет + графики. */
+@Composable
+fun MainScreen(ui: Ui, vm: BirdyVm, onSettings: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("CO2-Birdy", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "подключено · RSSI ${ui.rssi} dBm · v${BuildConfig.VERSION_NAME}",
+                    color = Color(0xFF98A2B3), fontSize = 12.sp
+                )
+            }
+            IconButton(onClick = onSettings) {
+                Icon(
+                    Icons.Filled.Settings,
+                    contentDescription = "Настройки",
+                    tint = Color(0xFF98A2B3)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        TopWidget(ui)
+        Spacer(Modifier.height(10.dp))
+
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Spacer(Modifier.height(14.dp))
+        SectionCard("История (в памяти платы)") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TierChip("3 часа", ui.logTier == 0, Modifier.weight(1f)) { vm.loadLog(0) }
+                TierChip("30 дней", ui.logTier == 1, Modifier.weight(1f)) { vm.loadLog(1) }
+                TierChip("год", ui.logTier == 2, Modifier.weight(1f)) { vm.loadLog(2) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallButton(if (ui.logLoading) "Загружаю…" else "Загрузить", Modifier.weight(1f)) {
+                    if (!ui.logLoading) vm.loadLog(ui.logTier)
+                }
+                SmallButton("Очистить", Modifier.weight(1f)) { vm.clearLog() }
+            }
+            if (ui.logLoading) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = (ui.logProgress.coerceIn(0, 100)) / 100f,
+                    modifier = Modifier.fillMaxWidth().height(8.dp)
+                )
+            }
+            if (ui.logError != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(ui.logError, color = Red, fontSize = 11.sp)
+            }
+            if (ui.history.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "В телефоне: ${ui.history.size} записей, с ${fmtTs(ui.history.first().ts, 2)}",
+                    color = Color(0xFF98A2B3), fontSize = 11.sp
+                )
+                LogChart(ui.history, ui.thr)
+            }
+            if (ui.logRecs.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                LogChart(ui.logRecs, ui.thr)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(fmtTs(ui.logRecs.first().ts, ui.logTier), color = Color(0xFF6B7280), fontSize = 9.sp)
+                    Text(fmtTs(ui.logRecs.last().ts, ui.logTier), color = Color(0xFF6B7280), fontSize = 9.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "${ui.logRecs.size} записей, последние:",
+                    color = Color(0xFF6B7280), fontSize = 11.sp
+                )
+                ui.logRecs.takeLast(6).asReversed().forEach { r ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        Text(fmtTs(r.ts, ui.logTier), color = Color(0xFF98A2B3), fontSize = 10.sp,
+                            modifier = Modifier.width(84.dp))
+                        Text("${r.co2}", color = Color.White, fontSize = 11.sp,
+                            modifier = Modifier.width(52.dp))
+                        Text("%.1f°C".format(r.temp), color = Color(0xFF98A2B3), fontSize = 10.sp,
+                            modifier = Modifier.width(50.dp))
+                        Text("%.0f%%".format(r.hum), color = Color(0xFF98A2B3), fontSize = 10.sp,
+                            modifier = Modifier.width(40.dp))
+                        Text("%.2fВ".format(r.mv / 1000f), color = Color(0xFF98A2B3), fontSize = 10.sp)
+                    }
+                }
+            } else if (!ui.logLoading) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Плата хранит: 3 часа по минутам, 30 суток по часам, год по суткам.",
+                    color = Color(0xFF6B7280), fontSize = 11.sp
+                )
+            }
+        }
+
+        }
+    }
 }
