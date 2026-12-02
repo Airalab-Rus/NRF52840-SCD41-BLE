@@ -493,6 +493,13 @@ fun ControlScreen(ui: Ui, vm: BirdyVm) {
                 Spacer(Modifier.height(6.dp))
                 Text(ui.dfuError, color = Red, fontSize = 11.sp)
             }
+            if (ui.dfuLog.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text("Лог DFU:", color = Color(0xFF6B7280), fontSize = 10.sp)
+                ui.dfuLog.takeLast(10).forEach {
+                    Text(it, color = Color(0xFF7A8699), fontSize = 9.sp)
+                }
+            }
             if (crash != null) {
                 Spacer(Modifier.height(6.dp))
                 Text("Прошлый запуск завершился ошибкой:", color = Amber, fontSize = 11.sp)

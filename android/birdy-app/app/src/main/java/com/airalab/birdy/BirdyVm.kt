@@ -72,6 +72,7 @@ data class Ui(
     val dfuStatus: String = "",
     val dfuError: String? = null,
     val dfuActive: Boolean = false,
+    val dfuLog: List<String> = emptyList(),
     val downloading: Boolean = false,
     val dlProgress: Int = 0,
     /* --- журнал с платы --- */
@@ -134,26 +135,38 @@ class BirdyVm(app: Application) : AndroidViewModel(app) {
 
     /* ------------------------------- OTA DFU ------------------------------- */
 
+    private fun dfuNote(msg: String) {
+        val line = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+            .format(java.util.Date()) + " " + msg
+        _ui.update { it.copy(dfuLog = (it.dfuLog + line).takeLast(40)) }
+    }
+
     private val dfuListener = object : DfuProgressListenerAdapter() {
         override fun onDeviceConnecting(a: String) {
+            dfuNote("connect")
             _ui.update { it.copy(dfuStatus = "Подключение…", dfuActive = true) }
         }
         override fun onEnablingDfuMode(a: String) {
+            dfuNote("enable-dfu-mode")
             _ui.update { it.copy(dfuStatus = "Переход в бутлоадер…") }
         }
         override fun onDfuProcessStarting(a: String) {
+            dfuNote("start")
             _ui.update { it.copy(dfuStatus = "Старт обновления…") }
         }
         override fun onFirmwareValidating(a: String) {
+            dfuNote("validate")
             _ui.update { it.copy(dfuStatus = "Проверка образа…") }
         }
         override fun onProgressChanged(
             a: String, percent: Int, speed: Float, avgSpeed: Float,
             currentPart: Int, partsTotal: Int
         ) {
+            if (percent % 10 == 0) dfuNote("progress $percent%")
             _ui.update { it.copy(dfuProgress = percent, dfuStatus = "Запись: $percent %") }
         }
         override fun onDfuCompleted(a: String) {
+            dfuNote("COMPLETED")
             _ui.update {
                 it.copy(
                     dfuProgress = 100, dfuActive = false,
@@ -163,9 +176,11 @@ class BirdyVm(app: Application) : AndroidViewModel(app) {
             startScan()
         }
         override fun onDfuAborted(a: String) {
+            dfuNote("ABORTED")
             _ui.update { it.copy(dfuActive = false, dfuStatus = "Отменено") }
         }
         override fun onError(a: String, error: Int, errorType: Int, message: String?) {
+            dfuNote("ERROR type=$errorType code=$error ${message ?: ""}")
             _ui.update {
                 it.copy(
                     dfuActive = false,
@@ -310,8 +325,12 @@ class BirdyVm(app: Application) : AndroidViewModel(app) {
             return
         }
         _ui.update {
-            it.copy(dfuActive = true, dfuProgress = 0, dfuError = null, dfuStatus = "Перевожу плату в бутлоадер…")
+            it.copy(
+                dfuActive = true, dfuProgress = 0, dfuError = null, dfuLog = emptyList(),
+                dfuStatus = "Перевожу плату в бутлоадер…"
+            )
         }
+        dfuNote("start fr om uri=$uriStr")
 
         if (s0.connected) {
             ble.send("dfu")
