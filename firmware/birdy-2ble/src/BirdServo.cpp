@@ -3,11 +3,38 @@
 
 /** Серво (nRF52840): угол -100..100 % -> 1000..3000 мкс, плавный ход в tick(). */
 static Servo birdyServo;
+static bool _attached = false;
 
-float BirdServo::easeInOut(float t) {
+/* Плавный ход: smootherstep (6t^5-15t^4+10t^3) — плавный разгон И плавное
+ * торможение, без рывка в начале и конце (C2-непрерывность). */
+static float smootherstep(float t) {
   if (t <= 0.0f) return 0.0f;
   if (t >= 1.0f) return 1.0f;
-  return t * t * (3.0f - 2.0f * t);
+  return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+}
+
+/* Сколько держать позицию после хода, прежде чем снять импульсы (мс).
+ * 0 = не отпускать (серво всё время удерживает момент). */
+#ifndef BIRDY_SERVO_HOLD_MS
+#define BIRDY_SERVO_HOLD_MS 3000U
+#endif
+
+static void servoAttach(void) {
+  if (_attached) return;
+  birdyServo.attach(BIRDY_SERVO_PIN);
+  _attached = true;
+  Serial.println("[birdy] servo: импульсы ВКЛ");
+}
+
+static void servoDetach(void) {
+  if (!_attached) return;
+  birdyServo.detach();
+  _attached = false;
+  Serial.println("[birdy] servo: импульсы ВЫКЛ (удержание 0 мА)");
+}
+
+float BirdServo::easeInOut(float t) {
+  return smootherstep(t);
 }
 
 float BirdServo::moveProgress() const {
@@ -20,13 +47,14 @@ float BirdServo::moveProgress() const {
 }
 
 void BirdServo::begin() {
+  _detachAtMs = 0;
   _transitionMs = (uint32_t)birdyDefaultSettings().transitionSec * 1000U;
   _currentPercent = 0;
   _startPercent = 0;
   _targetPercent = 0;
   _moveStartMs = 0;
   _moving = false;
-  birdyServo.attach(BIRDY_SERVO_PIN);
+  servoAttach();
   snapTo(0);
   Serial.printf("[birdy] servo begin: pin=%d transition=%u ms\n",
                 (int)BIRDY_SERVO_PIN, (unsigned)_transitionMs);
@@ -41,10 +69,21 @@ void BirdServo::setTransitionMs(uint32_t ms) {
   }
 }
 
+/* Если импульсы сняты — включаем и сначала возвращаем текущую позицию,
+ * чтобы серво не рвануло из «повисшего» положения. */
+void BirdServo::prepareMove(void) {
+  if (_attached) return;
+  servoAttach();
+  const long micro = 1000L + ((long)(_currentPercent + 100) * 10L);
+  birdyServo.writeMicroseconds((int)micro);
+  delay(60);
+}
+
 void BirdServo::applyPercent(int percent) {
   if (percent < -100) percent = -100;
   if (percent > 100) percent = 100;
   const long micro = 1000L + ((long)(percent + 100) * 10L); /* -100..100 -> 1000..3000 */
+  if (!_attached) servoAttach();   /* свип/снап после detach */
   birdyServo.writeMicroseconds((int)micro);
 }
 
@@ -93,17 +132,26 @@ void BirdServo::redirectMoveTo(int percent) {
     snapTo(percent);
     return;
   }
+  prepareMove();
+  _detachAtMs = 0;
   _moving = true;
   Serial.printf("[birdy] servo redirect %d%% -> %d%% за %u ms (ease)\n",
                 _startPercent, _targetPercent, (unsigned)_transitionMs);
 }
 
 void BirdServo::tick() {
+  /* пора снять импульсы? */
+  if (!_moving && _detachAtMs != 0 && (int32_t)(millis() - _detachAtMs) >= 0) {
+    _detachAtMs = 0;
+    servoDetach();
+  }
+
   if (!_moving) return;
 
   const uint32_t elapsed = millis() - _moveStartMs;
   if (elapsed >= _transitionMs) {
     snapTo(_targetPercent);
+    _detachAtMs = millis() + BIRDY_SERVO_HOLD_MS; /* подержали — отпустим */
     return;
   }
   const float t = easeInOut((float)elapsed / (float)_transitionMs);

@@ -26,7 +26,7 @@ public:
   /** 0..1 прогресс текущего хода. */
   float moveProgress() const;
   /** Мгновенно поставить в позицию (для self-test свипа, без ease). */
-  void snapPercent(int percent) { snapTo(percent); }
+  void snapPercent(int percent) { _detachAtMs = 0; snapTo(percent); }
 
 private:
   static float easeInOut(float t);
@@ -36,7 +36,9 @@ private:
   int _targetPercent;
   uint32_t _moveStartMs;
   bool _moving;
+  uint32_t _detachAtMs;   /* когда снять импульсы (0 = не планируется) */
 
+  void prepareMove(void);  /* attach + вернуть текущую позицию перед стартом */
   void applyPercent(int percent);
   void snapTo(int percent);
   void startMoveTo(int percent);
