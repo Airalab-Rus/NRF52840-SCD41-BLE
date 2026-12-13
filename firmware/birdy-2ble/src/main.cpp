@@ -27,6 +27,10 @@
 #include "BirdyLog.h"
 #include "build_stamp.h"
 
+#ifndef BIRDY_DEBUG_TRACE
+#define BIRDY_DEBUG_TRACE 0
+#endif
+
 #define MY_SDA_PIN 17               /* P0.17 — SDA SCD41 */
 #define MY_SCL_PIN 20               /* P0.20 — SCL SCD41 */
 
@@ -453,16 +457,24 @@ void sendReport(bool haveData) {
 	Serial.printf("[bat] pin=%u mV -> vbat=%u mV, %u%%%s\n", pinMv, vbatMv, vbatPct,
 	              (vbatMv < BIRDY_VBAT_LOW_MV) ? "  LOW!" : "");
 	/* Пишем в журнал платы только достоверные замеры. */
+	#if BIRDY_DEBUG_TRACE
 	Serial.println("[dbg] logAppend: begin"); Serial.flush();
+	#endif
 	if (haveData) logAppend(co2, temp, hum, vbatMv);
+	#if BIRDY_DEBUG_TRACE
 	Serial.println("[dbg] logAppend: end"); Serial.flush();
+	#endif
 
 	bthome.addMeasurement(ID_VOLTAGE, vbatMv / 1000.0f); /* 0.001 В */
 	bthome.addMeasurement(ID_BATTERY, vbatPct);
 	bthome.addMeasurement_state(STATE_BATTERY_LOW, (vbatMv < BIRDY_VBAT_LOW_MV) ? 1 : 0);
+	#if BIRDY_DEBUG_TRACE
 	Serial.println("[dbg] sendPacket: begin"); Serial.flush();
+	#endif
 	bthome.sendPacket(500);
+	#if BIRDY_DEBUG_TRACE
 	Serial.println("[dbg] sendPacket: end"); Serial.flush();
+	#endif
 }
 
 /* ================================== loop ================================== */
