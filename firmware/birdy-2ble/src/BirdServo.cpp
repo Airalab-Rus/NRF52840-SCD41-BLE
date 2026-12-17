@@ -1,7 +1,24 @@
 #include "BirdServo.h"
 #include <Servo.h>
 
-/** Серво (nRF52840): угол -100..100 % -> 1000..3000 мкс, плавный ход в tick(). */
+/** Серво (nRF52840): угол -100..100 % -> BIRDY_SERVO_US_MIN..MAX, плавный ход в tick().
+ *
+ * ВАЖНО: 1000..3000 мкс (как было раньше) выходит за рабочий диапазон обычного
+ * серво (500..2500): на +100 % оно упиралось в ограничитель и гудело без движения. */
+#ifndef BIRDY_SERVO_US_MIN
+#define BIRDY_SERVO_US_MIN 500L
+#endif
+#ifndef BIRDY_SERVO_US_MAX
+#define BIRDY_SERVO_US_MAX 2500L
+#endif
+
+/* -100..100 % -> мкс (центр = середина диапазона) */
+static long percentToUs(int percent) {
+  if (percent < -100) percent = -100;
+  if (percent > 100) percent = 100;
+  const long span = BIRDY_SERVO_US_MAX - BIRDY_SERVO_US_MIN;
+  return BIRDY_SERVO_US_MIN + ((long)(percent + 100) * span) / 200L;
+}
 static Servo birdyServo;
 static bool _attached = false;
 
@@ -74,7 +91,7 @@ void BirdServo::setTransitionMs(uint32_t ms) {
 void BirdServo::prepareMove(void) {
   if (_attached) return;
   servoAttach();
-  const long micro = 1000L + ((long)(_currentPercent + 100) * 10L);
+  const long micro = percentToUs(_currentPercent);
   birdyServo.writeMicroseconds((int)micro);
   delay(60);
 }
@@ -82,7 +99,7 @@ void BirdServo::prepareMove(void) {
 void BirdServo::applyPercent(int percent) {
   if (percent < -100) percent = -100;
   if (percent > 100) percent = 100;
-  const long micro = 1000L + ((long)(percent + 100) * 10L); /* -100..100 -> 1000..3000 */
+  const long micro = percentToUs(percent);
   if (!_attached) servoAttach();   /* свип/снап после detach */
   birdyServo.writeMicroseconds((int)micro);
 }
